@@ -1,5 +1,6 @@
 package com.hacisimsek.notification.saga;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hacisimsek.common.event.order.OrderCreatedEvent;
 import com.hacisimsek.common.event.payment.PaymentFailedEvent;
 import com.hacisimsek.common.event.payment.PaymentProcessedEvent;
@@ -18,31 +19,35 @@ import java.util.UUID;
 public class NotificationSagaHandler {
 
     private final NotificationService notificationService;
+    private final ObjectMapper objectMapper;
 
     @KafkaListener(topics = "order-events", groupId = "notification-service-group")
     public void handleOrderEvents(Object event) {
-        if (event instanceof OrderCreatedEvent orderCreatedEvent) {
-            log.info("Received OrderCreatedEvent for order: {}", orderCreatedEvent.getOrderId());
-            notificationService.sendOrderCreatedNotification(
-                    orderCreatedEvent.getOrderId(),
-                    orderCreatedEvent.getCustomerId()
-            );
-        }
+        OrderCreatedEvent orderCreatedEvent = toEvent(event, OrderCreatedEvent.class);
+        if (orderCreatedEvent == null) return;
+
+        log.info("Received OrderCreatedEvent for order: {}", orderCreatedEvent.getOrderId());
+        notificationService.sendOrderCreatedNotification(
+                orderCreatedEvent.getOrderId(),
+                orderCreatedEvent.getCustomerId()
+        );
     }
 
     @KafkaListener(topics = "payment-events", groupId = "notification-service-group")
     public void handlePaymentEvents(Object event) {
-        if (event instanceof PaymentProcessedEvent paymentProcessedEvent) {
+        PaymentProcessedEvent paymentProcessedEvent = toEvent(event, PaymentProcessedEvent.class);
+        if (paymentProcessedEvent != null) {
             log.info("Received PaymentProcessedEvent for order: {}", paymentProcessedEvent.getOrderId());
-            // In a real application, we'd fetch customer ID from order service
-            // For now, using a dummy UUID
             notificationService.sendPaymentSuccessNotification(
                     paymentProcessedEvent.getOrderId(),
                     UUID.randomUUID()
             );
-        } else if (event instanceof PaymentFailedEvent paymentFailedEvent) {
+            return;
+        }
+
+        PaymentFailedEvent paymentFailedEvent = toEvent(event, PaymentFailedEvent.class);
+        if (paymentFailedEvent != null) {
             log.info("Received PaymentFailedEvent for order: {}", paymentFailedEvent.getOrderId());
-            // In a real application, we'd fetch customer ID from order service
             notificationService.sendPaymentFailedNotification(
                     paymentFailedEvent.getOrderId(),
                     UUID.randomUUID()
@@ -52,14 +57,25 @@ public class NotificationSagaHandler {
 
     @KafkaListener(topics = "shipping-events", groupId = "notification-service-group")
     public void handleShippingEvents(Object event) {
-        if (event instanceof ShipmentProcessedEvent shipmentProcessedEvent) {
-            log.info("Received ShipmentProcessedEvent for order: {}", shipmentProcessedEvent.getOrderId());
-            // In a real application, we'd fetch customer ID from order service
-            notificationService.sendOrderShippedNotification(
-                    shipmentProcessedEvent.getOrderId(),
-                    UUID.randomUUID(),
-                    shipmentProcessedEvent.getTrackingNumber()
-            );
+        ShipmentProcessedEvent shipmentProcessedEvent = toEvent(event, ShipmentProcessedEvent.class);
+        if (shipmentProcessedEvent == null) return;
+
+        log.info("Received ShipmentProcessedEvent for order: {}", shipmentProcessedEvent.getOrderId());
+        notificationService.sendOrderShippedNotification(
+                shipmentProcessedEvent.getOrderId(),
+                UUID.randomUUID(),
+                shipmentProcessedEvent.getTrackingNumber()
+        );
+    }
+
+    private <T> T toEvent(Object event, Class<T> targetType) {
+        if (targetType.isInstance(event)) {
+            return targetType.cast(event);
+        }
+        try {
+            return objectMapper.convertValue(event, targetType);
+        } catch (IllegalArgumentException ex) {
+            return null;
         }
     }
 }
