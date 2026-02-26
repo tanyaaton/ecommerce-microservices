@@ -1,5 +1,6 @@
 package com.hacisimsek.inventory.config;
 
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.data.domain.AuditorAware;
@@ -9,6 +10,7 @@ import java.util.Optional;
 
 @Configuration
 @EnableMongoAuditing
+@ConditionalOnProperty(name = "spring.data.mongodb.enabled", havingValue = "true", matchIfMissing = true)
 public class MongoConfig {
 
     @Bean
