@@ -353,19 +353,24 @@ podman compose -f podman-compose.yml logs -f inventory-service
 
 #### Run Tests Before Building
 ```bash
+# One-time setup: Create Maven repository volume and build common-library
+podman volume create maven-repo
+podman run --rm -v $(pwd):/app -v maven-repo:/root/.m2 -w /app maven:3.9-eclipse-temurin-17 \
+  bash -c "mvn -N install && mvn -f common-library/pom.xml clean install -DskipTests"
+
 # Run unit tests for a specific service
-podman run --rm -v $(pwd):/app -w /app maven:3.9-eclipse-temurin-17 \
+podman run --rm -v $(pwd):/app -v maven-repo:/root/.m2 -w /app maven:3.9-eclipse-temurin-17 \
   mvn -f inventory-service/pom.xml test
 
 # Run all tests
-podman run --rm -v $(pwd):/app -w /app maven:3.9-eclipse-temurin-17 \
+podman run --rm -v $(pwd):/app -v maven-repo:/root/.m2 -w /app maven:3.9-eclipse-temurin-17 \
   mvn test
 ```
 
 #### Complete Development Cycle
 ```bash
-# 1. Run tests
-podman run --rm -v $(pwd):/app -w /app maven:3.9-eclipse-temurin-17 \
+# 1. Run tests (assumes common-library is already built in maven-repo volume)
+podman run --rm -v $(pwd):/app -v maven-repo:/root/.m2 -w /app maven:3.9-eclipse-temurin-17 \
   mvn -f inventory-service/pom.xml clean test
 
 # 2. If tests pass, rebuild and restart
@@ -374,6 +379,8 @@ podman compose -f podman-compose.yml up --build --force-recreate inventory-servi
 # 3. Verify the service
 curl http://localhost:8082/actuator/health
 ```
+
+**Note**: The `maven-repo` volume persists the Maven local repository, so you only need to build common-library once unless you modify it.
 
 ### Common Development Commands
 

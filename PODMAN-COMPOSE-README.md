@@ -164,44 +164,58 @@ This will:
 
 #### 2. **Run Unit Tests Before Building**
 
-To run unit tests for a specific service:
+To run unit tests for a specific service, you need to build the common-library first (since services depend on it):
 
 ```bash
-# Run tests using Maven in a temporary container
-podman run --rm -v $(pwd):/app -w /app maven:3.9-eclipse-temurin-17 \
+# Step 1: Build common-library and install to local Maven repo
+podman run --rm -v $(pwd):/app -v maven-repo:/root/.m2 -w /app maven:3.9-eclipse-temurin-17 \
+  bash -c "mvn -N install && mvn -f common-library/pom.xml clean install -DskipTests"
+
+# Step 2: Run tests for the specific service
+podman run --rm -v $(pwd):/app -v maven-repo:/root/.m2 -w /app maven:3.9-eclipse-temurin-17 \
   mvn -f inventory-service/pom.xml test
 
-# Or run tests for all services
-podman run --rm -v $(pwd):/app -w /app maven:3.9-eclipse-temurin-17 \
+# Or run tests for all services at once
+podman run --rm -v $(pwd):/app -v maven-repo:/root/.m2 -w /app maven:3.9-eclipse-temurin-17 \
   mvn test
 ```
+
+**Note**: We use a named volume `maven-repo` to persist the Maven local repository between container runs. This avoids rebuilding common-library every time.
 
 #### 3. **Complete Development Cycle for a Service**
 
 ```bash
-# Step 1: Run unit tests
-podman run --rm -v $(pwd):/app -w /app maven:3.9-eclipse-temurin-17 \
+# Step 1: Build common-library (if not already built)
+podman run --rm -v $(pwd):/app -v maven-repo:/root/.m2 -w /app maven:3.9-eclipse-temurin-17 \
+  bash -c "mvn -N install && mvn -f common-library/pom.xml clean install -DskipTests"
+
+# Step 2: Run unit tests
+podman run --rm -v $(pwd):/app -v maven-repo:/root/.m2 -w /app maven:3.9-eclipse-temurin-17 \
   mvn -f inventory-service/pom.xml clean test
 
-# Step 2: If tests pass, rebuild and restart the service
+# Step 3: If tests pass, rebuild and restart the service
 podman compose -f podman-compose.yml up --build --force-recreate inventory-service -d
 
-# Step 3: View logs to verify
+# Step 4: View logs to verify
 podman compose -f podman-compose.yml logs -f inventory-service
 
-# Step 4: Test the API
+# Step 5: Test the API
 curl http://localhost:8082/actuator/health
 ```
 
 #### 4. **Run Integration Tests**
 
 ```bash
+# Build common-library first
+podman run --rm -v $(pwd):/app -v maven-repo:/root/.m2 -w /app maven:3.9-eclipse-temurin-17 \
+  bash -c "mvn -N install && mvn -f common-library/pom.xml clean install -DskipTests"
+
 # Run integration tests for a specific service
-podman run --rm -v $(pwd):/app -w /app maven:3.9-eclipse-temurin-17 \
+podman run --rm -v $(pwd):/app -v maven-repo:/root/.m2 -w /app maven:3.9-eclipse-temurin-17 \
   mvn -f inventory-service/pom.xml verify -P integration-test
 
 # Run integration tests for all services
-podman run --rm -v $(pwd):/app -w /app maven:3.9-eclipse-temurin-17 \
+podman run --rm -v $(pwd):/app -v maven-repo:/root/.m2 -w /app maven:3.9-eclipse-temurin-17 \
   mvn verify -P integration-test
 ```
 
@@ -264,22 +278,49 @@ podman compose -f podman-compose.yml -f podman-compose.dev.yml up inventory-serv
 #### Running Tests in Watch Mode
 
 ```bash
+# Build common-library first
+podman run --rm -v $(pwd):/app -v maven-repo:/root/.m2 -w /app maven:3.9-eclipse-temurin-17 \
+  bash -c "mvn -N install && mvn -f common-library/pom.xml clean install -DskipTests"
+
 # Run tests in watch mode (re-runs on file changes)
-podman run --rm -it -v $(pwd):/app -w /app maven:3.9-eclipse-temurin-17 \
+podman run --rm -it -v $(pwd):/app -v maven-repo:/root/.m2 -w /app maven:3.9-eclipse-temurin-17 \
   mvn -f inventory-service/pom.xml test-compile surefire:test -Dsurefire.rerunFailingTestsCount=0
 ```
 
 #### Code Quality Checks
 
 ```bash
+# Build common-library first
+podman run --rm -v $(pwd):/app -v maven-repo:/root/.m2 -w /app maven:3.9-eclipse-temurin-17 \
+  bash -c "mvn -N install && mvn -f common-library/pom.xml clean install -DskipTests"
+
 # Run code quality checks
-podman run --rm -v $(pwd):/app -w /app maven:3.9-eclipse-temurin-17 \
+podman run --rm -v $(pwd):/app -v maven-repo:/root/.m2 -w /app maven:3.9-eclipse-temurin-17 \
   mvn -f inventory-service/pom.xml checkstyle:check
 
 # Run static analysis
-podman run --rm -v $(pwd):/app -w /app maven:3.9-eclipse-temurin-17 \
+podman run --rm -v $(pwd):/app -v maven-repo:/root/.m2 -w /app maven:3.9-eclipse-temurin-17 \
   mvn -f inventory-service/pom.xml spotbugs:check
 ```
+
+### One-Time Setup for Testing
+
+To avoid rebuilding common-library every time, create a persistent Maven repository volume:
+
+```bash
+# Create a named volume for Maven repository
+podman volume create maven-repo
+
+# Build and install common-library once
+podman run --rm -v $(pwd):/app -v maven-repo:/root/.m2 -w /app maven:3.9-eclipse-temurin-17 \
+  bash -c "mvn -N install && mvn -f common-library/pom.xml clean install -DskipTests"
+
+# Now you can run tests for any service without rebuilding common-library
+podman run --rm -v $(pwd):/app -v maven-repo:/root/.m2 -w /app maven:3.9-eclipse-temurin-17 \
+  mvn -f inventory-service/pom.xml test
+```
+
+**Note**: Only rebuild common-library when you make changes to it. Otherwise, reuse the existing volume.
 
 ### Common Development Commands
 
