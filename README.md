@@ -336,6 +336,67 @@ The project includes a lightweight frontend app for manual end-to-end testing:
   - Track order/payment/shipping/notification records in one screen
   - Check inventory availability
 
+## Development Workflow
+
+### Making Changes to a Service
+
+When you modify code in any service (e.g., inventory-service):
+
+#### Quick Rebuild and Restart
+```bash
+# Rebuild only the changed service
+podman compose -f podman-compose.yml up --build --force-recreate inventory-service -d
+
+# View logs
+podman compose -f podman-compose.yml logs -f inventory-service
+```
+
+#### Run Tests Before Building
+```bash
+# Run unit tests for a specific service
+podman run --rm -v $(pwd):/app -w /app maven:3.9-eclipse-temurin-17 \
+  mvn -f inventory-service/pom.xml test
+
+# Run all tests
+podman run --rm -v $(pwd):/app -w /app maven:3.9-eclipse-temurin-17 \
+  mvn test
+```
+
+#### Complete Development Cycle
+```bash
+# 1. Run tests
+podman run --rm -v $(pwd):/app -w /app maven:3.9-eclipse-temurin-17 \
+  mvn -f inventory-service/pom.xml clean test
+
+# 2. If tests pass, rebuild and restart
+podman compose -f podman-compose.yml up --build --force-recreate inventory-service -d
+
+# 3. Verify the service
+curl http://localhost:8082/actuator/health
+```
+
+### Common Development Commands
+
+```bash
+# Rebuild specific service
+podman compose -f podman-compose.yml up --build --force-recreate <service-name> -d
+
+# View logs
+podman compose -f podman-compose.yml logs -f <service-name>
+
+# Restart without rebuilding
+podman compose -f podman-compose.yml restart <service-name>
+
+# Execute command in container
+podman compose -f podman-compose.yml exec <service-name> bash
+
+# Run integration tests
+podman run --rm -v $(pwd):/app -w /app maven:3.9-eclipse-temurin-17 \
+  mvn verify -P integration-test
+```
+
+For detailed development workflows, debugging, and best practices, see [PODMAN-COMPOSE-README.md](PODMAN-COMPOSE-README.md).
+
 ## API Documentation
 
 ### Order Service

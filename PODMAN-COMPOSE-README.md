@@ -142,12 +142,200 @@ podman-compose -f podman-compose.yml up --build --force-recreate order-service
 
 ## Development Workflow
 
-1. Make changes to your code
-2. Rebuild the specific service:
-   ```bash
-   podman-compose -f podman-compose.yml up --build --force-recreate service-name
-   ```
-3. The service will restart with your changes
+### Making Changes to a Service
+
+When you modify code in any service (e.g., inventory-service), follow these steps:
+
+#### 1. **Rebuild and Restart a Single Service**
+
+```bash
+# Rebuild only the changed service
+podman compose -f podman-compose.yml up --build --force-recreate inventory-service -d
+
+# Or rebuild and view logs in real-time
+podman compose -f podman-compose.yml up --build --force-recreate inventory-service
+```
+
+This will:
+- Rebuild only the inventory-service Docker image
+- Run Maven clean package inside the container
+- Restart the service with your changes
+- Keep all other services running
+
+#### 2. **Run Unit Tests Before Building**
+
+To run unit tests for a specific service:
+
+```bash
+# Run tests using Maven in a temporary container
+podman run --rm -v $(pwd):/app -w /app maven:3.9-eclipse-temurin-17 \
+  mvn -f inventory-service/pom.xml test
+
+# Or run tests for all services
+podman run --rm -v $(pwd):/app -w /app maven:3.9-eclipse-temurin-17 \
+  mvn test
+```
+
+#### 3. **Complete Development Cycle for a Service**
+
+```bash
+# Step 1: Run unit tests
+podman run --rm -v $(pwd):/app -w /app maven:3.9-eclipse-temurin-17 \
+  mvn -f inventory-service/pom.xml clean test
+
+# Step 2: If tests pass, rebuild and restart the service
+podman compose -f podman-compose.yml up --build --force-recreate inventory-service -d
+
+# Step 3: View logs to verify
+podman compose -f podman-compose.yml logs -f inventory-service
+
+# Step 4: Test the API
+curl http://localhost:8082/actuator/health
+```
+
+#### 4. **Run Integration Tests**
+
+```bash
+# Run integration tests for a specific service
+podman run --rm -v $(pwd):/app -w /app maven:3.9-eclipse-temurin-17 \
+  mvn -f inventory-service/pom.xml verify -P integration-test
+
+# Run integration tests for all services
+podman run --rm -v $(pwd):/app -w /app maven:3.9-eclipse-temurin-17 \
+  mvn verify -P integration-test
+```
+
+#### 5. **Debug a Service**
+
+```bash
+# Stop the service
+podman compose -f podman-compose.yml stop inventory-service
+
+# Run the service with debug port exposed
+podman compose -f podman-compose.yml run --rm -p 5005:5005 inventory-service \
+  java -agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=*:5005 -jar /app/app.jar
+
+# Connect your IDE debugger to localhost:5005
+```
+
+#### 6. **Quick Iteration Workflow**
+
+For rapid development, use this workflow:
+
+```bash
+# Terminal 1: Watch logs
+podman compose -f podman-compose.yml logs -f inventory-service
+
+# Terminal 2: Make changes, then rebuild
+# After making code changes:
+podman compose -f podman-compose.yml up --build --force-recreate inventory-service -d
+
+# The service will rebuild and restart automatically
+```
+
+### Development Best Practices
+
+#### Local Development with Hot Reload
+
+For faster development, you can use Spring Boot DevTools:
+
+1. Add DevTools to your service's `pom.xml`:
+```xml
+<dependency>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-devtools</artifactId>
+    <optional>true</optional>
+</dependency>
+```
+
+2. Mount your source code as a volume (create `podman-compose.dev.yml`):
+```yaml
+services:
+  inventory-service:
+    volumes:
+      - ./inventory-service/src:/app/src:ro
+```
+
+3. Run with the dev override:
+```bash
+podman compose -f podman-compose.yml -f podman-compose.dev.yml up inventory-service
+```
+
+#### Running Tests in Watch Mode
+
+```bash
+# Run tests in watch mode (re-runs on file changes)
+podman run --rm -it -v $(pwd):/app -w /app maven:3.9-eclipse-temurin-17 \
+  mvn -f inventory-service/pom.xml test-compile surefire:test -Dsurefire.rerunFailingTestsCount=0
+```
+
+#### Code Quality Checks
+
+```bash
+# Run code quality checks
+podman run --rm -v $(pwd):/app -w /app maven:3.9-eclipse-temurin-17 \
+  mvn -f inventory-service/pom.xml checkstyle:check
+
+# Run static analysis
+podman run --rm -v $(pwd):/app -w /app maven:3.9-eclipse-temurin-17 \
+  mvn -f inventory-service/pom.xml spotbugs:check
+```
+
+### Common Development Commands
+
+```bash
+# Rebuild all services (after major changes)
+podman compose -f podman-compose.yml up --build -d
+
+# Rebuild specific service
+podman compose -f podman-compose.yml up --build --force-recreate inventory-service -d
+
+# View logs for specific service
+podman compose -f podman-compose.yml logs -f inventory-service
+
+# Execute command in running container
+podman compose -f podman-compose.yml exec inventory-service bash
+
+# Check service health
+podman compose -f podman-compose.yml ps
+curl http://localhost:8082/actuator/health
+
+# Restart service without rebuilding
+podman compose -f podman-compose.yml restart inventory-service
+
+# Stop specific service
+podman compose -f podman-compose.yml stop inventory-service
+
+# Start specific service
+podman compose -f podman-compose.yml start inventory-service
+```
+
+### Testing Changes End-to-End
+
+After making changes to a service:
+
+```bash
+# 1. Rebuild the service
+podman compose -f podman-compose.yml up --build --force-recreate inventory-service -d
+
+# 2. Wait for service to be healthy
+sleep 10
+
+# 3. Test the API
+curl -X POST http://localhost:8080/api/inventory \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Test Product",
+    "description": "Test Description",
+    "quantity": 100
+  }'
+
+# 4. Check the response
+curl http://localhost:8080/api/inventory
+
+# 5. Check logs if there are issues
+podman compose -f podman-compose.yml logs -f inventory-service
+```
 
 ## Differences from docker-compose.yml
 
