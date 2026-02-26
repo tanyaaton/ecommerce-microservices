@@ -7,27 +7,31 @@ const flowFeedback = document.getElementById("flow-feedback");
 const availabilityFeedback = document.getElementById("availability-feedback");
 
 const inventoryList = document.getElementById("inventory-list");
-const createdOrderView = document.getElementById("created-order");
+const createdOrderCard = document.getElementById("created-order-card");
 
 const flowOrderView = document.getElementById("flow-order");
 const flowPaymentView = document.getElementById("flow-payment");
 const flowShippingView = document.getElementById("flow-shipping");
 const flowNotifyOrderView = document.getElementById("flow-notify-order");
 const flowNotifyCustomerView = document.getElementById("flow-notify-customer");
+
+const sagaOrderNode = document.getElementById("saga-order");
+const sagaInventoryNode = document.getElementById("saga-inventory");
+const sagaPaymentNode = document.getElementById("saga-payment");
+const sagaShippingNode = document.getElementById("saga-shipping");
+const sagaNotificationNode = document.getElementById("saga-notification");
+
 const orderCustomerIdInput = document.getElementById("order-customer-id");
 const flowCustomerIdInput = document.getElementById("flow-customer-id");
+
+const moneyFormatter = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+});
 
 function setStatus(element, kind, text) {
   element.className = `status status-${kind}`;
   element.textContent = text;
-}
-
-function toJson(value) {
-  return JSON.stringify(value, null, 2);
-}
-
-function displayJson(element, value) {
-  element.textContent = typeof value === "string" ? value : toJson(value);
 }
 
 function parseError(error) {
@@ -35,6 +39,253 @@ function parseError(error) {
     return error.message;
   }
   return String(error);
+}
+
+function escapeHtml(value) {
+  return String(value)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+function row(label, value, mono = false) {
+  const klass = mono ? ' class="mono"' : "";
+  return `<li><span>${escapeHtml(label)}</span><strong${klass}>${escapeHtml(value ?? "-")}</strong></li>`;
+}
+
+function toMoney(value) {
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric)) {
+    return value == null ? "-" : String(value);
+  }
+  return moneyFormatter.format(numeric);
+}
+
+function toLabelKind(status) {
+  const value = (status || "").toUpperCase();
+  if (!value) return "neutral";
+  if (value.includes("FAIL") || value.includes("CANCEL") || value.includes("ERROR")) return "error";
+  if (value.includes("CHECK") || value.includes("PROCESS") || value.includes("PENDING")) return "warn";
+  if (value.includes("COMPLETE") || value.includes("RESERVE") || value.includes("SHIP") || value.includes("SENT")) return "ok";
+  return "neutral";
+}
+
+function makeBadge(status, forcedKind) {
+  const kind = forcedKind || toLabelKind(status);
+  return `<span class="badge badge-${kind}">${escapeHtml(status || "UNKNOWN")}</span>`;
+}
+
+function setEmptyCard(element, message) {
+  element.className = "entity-card empty";
+  element.textContent = message;
+}
+
+function parseHttpErrorText(message) {
+  const raw = String(message || "");
+  const match = raw.match(/^HTTP\s+(\d+):\s*([\s\S]*)$/);
+  if (!match) {
+    return { code: null, summary: raw };
+  }
+
+  const code = Number(match[1]);
+  const body = match[2] || "";
+
+  try {
+    const parsed = JSON.parse(body);
+    const summary = parsed.error || parsed.message || parsed.path || body;
+    return { code, summary: String(summary) };
+  } catch (_err) {
+    return { code, summary: body.trim() || `HTTP ${code}` };
+  }
+}
+
+function renderUnavailableCard(element, label, error) {
+  const parsed = parseHttpErrorText(parseError(error));
+  const status = parsed.code ? `HTTP ${parsed.code}` : "Unavailable";
+
+  element.className = "entity-card";
+  element.innerHTML = `
+    <div class="entity-head">
+      <strong>${escapeHtml(label)}</strong>
+      <span class="badge badge-error">${escapeHtml(status)}</span>
+    </div>
+    <p class="entity-note">${escapeHtml(parsed.summary || "No response")}</p>
+  `;
+}
+
+function renderOrderCard(element, order) {
+  if (!order || typeof order !== "object") {
+    setEmptyCard(element, "No order data.");
+    return;
+  }
+
+  const items = Array.isArray(order.items) ? order.items : [];
+  const firstItem = items[0];
+
+  element.className = "entity-card";
+  element.innerHTML = `
+    <div class="entity-head">
+      ${makeBadge(order.status)}
+      <span class="mono">${escapeHtml(order.orderId || "-")}</span>
+    </div>
+    <ul class="data-list">
+      ${row("Customer", order.customerId, true)}
+      ${row("Total", toMoney(order.totalAmount))}
+      ${row("Items", String(items.length))}
+      ${row("Updated", order.lastModifiedAt || order.createdAt || "-")}
+    </ul>
+    ${firstItem ? `<p class="entity-note">First item: ${escapeHtml(firstItem.productName || "Item")} x ${escapeHtml(firstItem.quantity || 0)}</p>` : ""}
+  `;
+}
+
+function renderPaymentCard(element, payment) {
+  if (!payment || typeof payment !== "object") {
+    setEmptyCard(element, "No payment data yet.");
+    return;
+  }
+
+  element.className = "entity-card";
+  element.innerHTML = `
+    <div class="entity-head">
+      ${makeBadge(payment.status)}
+      <span class="mono">${escapeHtml(payment.id || "-")}</span>
+    </div>
+    <ul class="data-list">
+      ${row("Order", payment.orderId, true)}
+      ${row("Amount", toMoney(payment.amount))}
+      ${row("Method", payment.paymentMethod || "-")}
+      ${row("Transaction", payment.transactionId || "-")}
+    </ul>
+  `;
+}
+
+function renderShippingCard(element, shipment) {
+  if (!shipment || typeof shipment !== "object") {
+    setEmptyCard(element, "No shipment data yet.");
+    return;
+  }
+
+  element.className = "entity-card";
+  element.innerHTML = `
+    <div class="entity-head">
+      ${makeBadge(shipment.status)}
+      <span class="mono">${escapeHtml(shipment.id || "-")}</span>
+    </div>
+    <ul class="data-list">
+      ${row("Order", shipment.orderId, true)}
+      ${row("Carrier", shipment.carrierName || "-")}
+      ${row("Tracking", shipment.trackingNumber || "-")}
+      ${row("Est. delivery", shipment.estimatedDeliveryDate || "-")}
+    </ul>
+  `;
+}
+
+function renderNotificationCard(element, notifications, emptyMessage) {
+  if (!Array.isArray(notifications) || notifications.length === 0) {
+    setEmptyCard(element, emptyMessage);
+    return;
+  }
+
+  const latest = notifications[notifications.length - 1];
+  const sentCount = notifications.filter((item) => String(item.status || "").toUpperCase() === "SENT").length;
+
+  element.className = "entity-card";
+  element.innerHTML = `
+    <div class="entity-head">
+      ${makeBadge(`${sentCount}/${notifications.length} sent`, sentCount > 0 ? "ok" : "warn")}
+      <span class="mono">${escapeHtml(latest.id || "-")}</span>
+    </div>
+    <ul class="data-list">
+      ${row("Latest type", latest.type || "-")}
+      ${row("Latest status", latest.status || "-")}
+      ${row("Latest subject", latest.subject || "-")}
+      ${row("Last sent", latest.sentAt || latest.createdAt || "-")}
+    </ul>
+  `;
+}
+
+function setSagaNode(element, kind, detail) {
+  element.className = `saga-node saga-${kind}`;
+  const detailNode = element.querySelector("span");
+  if (detailNode) {
+    detailNode.textContent = detail;
+  }
+}
+
+function resetSagaLane() {
+  setSagaNode(sagaOrderNode, "wait", "Awaiting lookup");
+  setSagaNode(sagaInventoryNode, "wait", "Pending reservation");
+  setSagaNode(sagaPaymentNode, "wait", "Pending payment event");
+  setSagaNode(sagaShippingNode, "wait", "Pending shipment event");
+  setSagaNode(sagaNotificationNode, "wait", "Pending outbound message");
+}
+
+function updateSagaLane(orderResult, paymentResult, shippingResult, notifyOrderResult) {
+  const order = orderResult.status === "fulfilled" ? orderResult.value : null;
+  const payment = paymentResult.status === "fulfilled" ? paymentResult.value : null;
+  const shipping = shippingResult.status === "fulfilled" ? shippingResult.value : null;
+  const orderStatus = String(order?.status || "").toUpperCase();
+
+  if (order) {
+    const kind = toLabelKind(order.status);
+    setSagaNode(sagaOrderNode, kind === "neutral" ? "ok" : kind, order.status || "Loaded");
+  } else {
+    setSagaNode(sagaOrderNode, "error", "Order lookup failed");
+  }
+
+  if (!orderStatus) {
+    setSagaNode(sagaInventoryNode, "wait", "Pending order read");
+  } else if (["PENDING", "INVENTORY_CHECKING"].includes(orderStatus)) {
+    setSagaNode(sagaInventoryNode, "warn", "Checking stock");
+  } else if (orderStatus === "CANCELLED") {
+    setSagaNode(sagaInventoryNode, "error", "Reservation cancelled");
+  } else if (orderStatus === "FAILED") {
+    setSagaNode(sagaInventoryNode, "warn", "Compensation applied");
+  } else {
+    setSagaNode(sagaInventoryNode, "ok", "Inventory reserved");
+  }
+
+  if (payment) {
+    const paymentStatus = String(payment.status || "").toUpperCase();
+    if (paymentStatus === "COMPLETED") {
+      setSagaNode(sagaPaymentNode, "ok", "Payment completed");
+    } else if (paymentStatus === "FAILED") {
+      setSagaNode(sagaPaymentNode, "error", "Payment failed");
+    } else {
+      setSagaNode(sagaPaymentNode, "warn", payment.status || "Payment pending");
+    }
+  } else if (["INVENTORY_CHECKING", "INVENTORY_RESERVED", "PAYMENT_PROCESSING"].includes(orderStatus)) {
+    setSagaNode(sagaPaymentNode, "warn", "Awaiting payment event");
+  } else if (["FAILED", "CANCELLED"].includes(orderStatus)) {
+    setSagaNode(sagaPaymentNode, "warn", "No payment record");
+  } else {
+    setSagaNode(sagaPaymentNode, "wait", "Pending payment event");
+  }
+
+  if (shipping) {
+    setSagaNode(sagaShippingNode, "ok", shipping.status || "Shipment created");
+  } else if (payment && String(payment.status || "").toUpperCase() === "COMPLETED") {
+    setSagaNode(sagaShippingNode, "warn", "Waiting for shipping event");
+  } else if (payment && String(payment.status || "").toUpperCase() === "FAILED") {
+    setSagaNode(sagaShippingNode, "warn", "Skipped after payment failure");
+  } else if (["SHIPPED", "COMPLETED"].includes(orderStatus)) {
+    setSagaNode(sagaShippingNode, "error", "Shipment record missing");
+  } else {
+    setSagaNode(sagaShippingNode, "wait", "Pending shipment event");
+  }
+
+  if (notifyOrderResult.status === "fulfilled") {
+    const notifications = Array.isArray(notifyOrderResult.value) ? notifyOrderResult.value : [];
+    if (notifications.length > 0) {
+      setSagaNode(sagaNotificationNode, "ok", `${notifications.length} message(s)`);
+    } else {
+      setSagaNode(sagaNotificationNode, "warn", "No notifications yet");
+    }
+  } else {
+    setSagaNode(sagaNotificationNode, "warn", "Notification service unavailable");
+  }
 }
 
 function generateUuid() {
@@ -65,7 +316,7 @@ async function request(path, options = {}) {
     : await response.text();
 
   if (!response.ok) {
-    throw new Error(`HTTP ${response.status}: ${typeof payload === "string" ? payload : toJson(payload)}`);
+    throw new Error(`HTTP ${response.status}: ${typeof payload === "string" ? payload : JSON.stringify(payload, null, 2)}`);
   }
 
   return payload;
@@ -78,16 +329,19 @@ function renderInventory(items) {
   }
 
   const rows = items
-    .map(
-      (item) => `
+    .map((item) => {
+      const safeId = escapeHtml(item.id || "");
+      const safeName = escapeHtml(item.name || "");
+      const encodedName = encodeURIComponent(item.name || "");
+      return `
         <tr>
-          <td><code>${item.id}</code></td>
-          <td>${item.name}</td>
-          <td>${item.availableQuantity}</td>
-          <td><button class="btn btn-small use-item" type="button" data-id="${item.id}" data-name="${item.name}">Use</button></td>
+          <td><code>${safeId}</code></td>
+          <td>${safeName}</td>
+          <td>${escapeHtml(item.availableQuantity ?? 0)}</td>
+          <td><button class="btn btn-small use-item" type="button" data-id="${safeId}" data-name="${encodedName}">Use</button></td>
         </tr>
-      `,
-    )
+      `;
+    })
     .join("");
 
   inventoryList.innerHTML = `
@@ -125,12 +379,14 @@ async function checkGatewayHealth() {
 }
 
 document.getElementById("check-gateway").addEventListener("click", checkGatewayHealth);
+
 document.getElementById("generate-order-customer-id").addEventListener("click", () => {
   const uuid = generateUuid();
   orderCustomerIdInput.value = uuid;
   flowCustomerIdInput.value = uuid;
   setStatus(orderFeedback, "ok", `Generated customer UUID: ${uuid}`);
 });
+
 document.getElementById("generate-flow-customer-id").addEventListener("click", () => {
   const uuid = generateUuid();
   flowCustomerIdInput.value = uuid;
@@ -167,7 +423,7 @@ inventoryList.addEventListener("click", (event) => {
   }
 
   const id = target.getAttribute("data-id") || "";
-  const name = target.getAttribute("data-name") || "";
+  const name = decodeURIComponent(target.getAttribute("data-name") || "");
   document.getElementById("order-product-id").value = id;
   document.getElementById("order-product-name").value = name;
   document.getElementById("check-product-id").value = id;
@@ -191,14 +447,14 @@ document.getElementById("order-form").addEventListener("submit", async (event) =
 
   try {
     const order = await request("/api/orders", { method: "POST", body: payload });
-    displayJson(createdOrderView, order);
+    renderOrderCard(createdOrderCard, order);
     setStatus(orderFeedback, "ok", `Order created: ${order.orderId}`);
 
     document.getElementById("flow-order-id").value = order.orderId;
     flowCustomerIdInput.value = order.customerId;
   } catch (error) {
     setStatus(orderFeedback, "error", `Order creation failed: ${parseError(error)}`);
-    displayJson(createdOrderView, parseError(error));
+    renderUnavailableCard(createdOrderCard, "Order creation", error);
   }
 });
 
@@ -207,6 +463,13 @@ document.getElementById("flow-form").addEventListener("submit", async (event) =>
 
   const orderId = document.getElementById("flow-order-id").value.trim();
   const customerId = flowCustomerIdInput.value.trim();
+
+  if (!orderId) {
+    setStatus(flowFeedback, "error", "Order UUID is required.");
+    return;
+  }
+
+  setStatus(flowFeedback, "neutral", "Fetching related service records...");
 
   const calls = [
     request(`/api/orders/${orderId}`),
@@ -220,44 +483,55 @@ document.getElementById("flow-form").addEventListener("submit", async (event) =>
   }
 
   const results = await Promise.allSettled(calls);
-
   const [orderResult, paymentResult, shippingResult, notifyOrderResult, notifyCustomerResult] = results;
 
-  displayJson(
-    flowOrderView,
-    orderResult.status === "fulfilled" ? orderResult.value : `Unavailable: ${parseError(orderResult.reason)}`,
-  );
-  displayJson(
-    flowPaymentView,
-    paymentResult.status === "fulfilled" ? paymentResult.value : `Unavailable: ${parseError(paymentResult.reason)}`,
-  );
-  displayJson(
-    flowShippingView,
-    shippingResult.status === "fulfilled" ? shippingResult.value : `Unavailable: ${parseError(shippingResult.reason)}`,
-  );
-  displayJson(
-    flowNotifyOrderView,
-    notifyOrderResult.status === "fulfilled" ? notifyOrderResult.value : `Unavailable: ${parseError(notifyOrderResult.reason)}`,
-  );
+  if (orderResult.status === "fulfilled") {
+    renderOrderCard(flowOrderView, orderResult.value);
+  } else {
+    renderUnavailableCard(flowOrderView, "Order service", orderResult.reason);
+  }
+
+  if (paymentResult.status === "fulfilled") {
+    renderPaymentCard(flowPaymentView, paymentResult.value);
+  } else {
+    renderUnavailableCard(flowPaymentView, "Payment service", paymentResult.reason);
+  }
+
+  if (shippingResult.status === "fulfilled") {
+    renderShippingCard(flowShippingView, shippingResult.value);
+  } else {
+    renderUnavailableCard(flowShippingView, "Shipping service", shippingResult.reason);
+  }
+
+  if (notifyOrderResult.status === "fulfilled") {
+    renderNotificationCard(flowNotifyOrderView, notifyOrderResult.value, "No notifications linked to this order yet.");
+  } else {
+    renderUnavailableCard(flowNotifyOrderView, "Notification service (order)", notifyOrderResult.reason);
+  }
 
   if (customerId) {
-    displayJson(
-      flowNotifyCustomerView,
-      notifyCustomerResult && notifyCustomerResult.status === "fulfilled"
-        ? notifyCustomerResult.value
-        : `Unavailable: ${parseError(notifyCustomerResult ? notifyCustomerResult.reason : "No result")}`,
-    );
+    if (notifyCustomerResult && notifyCustomerResult.status === "fulfilled") {
+      renderNotificationCard(flowNotifyCustomerView, notifyCustomerResult.value, "No notifications for this customer yet.");
+    } else {
+      renderUnavailableCard(
+        flowNotifyCustomerView,
+        "Notification service (customer)",
+        notifyCustomerResult ? notifyCustomerResult.reason : "No result",
+      );
+    }
   } else {
-    displayJson(flowNotifyCustomerView, "Provide customerId to query customer notifications.");
+    setEmptyCard(flowNotifyCustomerView, "Provide customer UUID to query recipient notifications.");
   }
+
+  updateSagaLane(orderResult, paymentResult, shippingResult, notifyOrderResult);
 
   const successCount = results.filter((item) => item.status === "fulfilled").length;
   if (successCount === results.length) {
     setStatus(flowFeedback, "ok", `Loaded ${successCount}/${results.length} related records.`);
   } else if (successCount > 0) {
-    setStatus(flowFeedback, "warn", `Loaded ${successCount}/${results.length}. Some services may still be processing.`);
+    setStatus(flowFeedback, "warn", `Loaded ${successCount}/${results.length}. Some events may still be in transit.`);
   } else {
-    setStatus(flowFeedback, "error", "No records loaded. Verify ids and service health.");
+    setStatus(flowFeedback, "error", "No records loaded. Verify IDs and service health.");
   }
 });
 
@@ -268,7 +542,10 @@ document.getElementById("availability-form").addEventListener("submit", async (e
   const quantity = Number(document.getElementById("check-quantity").value);
 
   try {
-    const available = await request(`/api/inventory/check?productId=${encodeURIComponent(productId)}&quantity=${encodeURIComponent(quantity)}`);
+    const available = await request(
+      `/api/inventory/check?productId=${encodeURIComponent(productId)}&quantity=${encodeURIComponent(quantity)}`,
+    );
+
     if (available === true) {
       setStatus(availabilityFeedback, "ok", `Inventory is available for quantity ${quantity}.`);
     } else {
@@ -278,6 +555,14 @@ document.getElementById("availability-form").addEventListener("submit", async (e
     setStatus(availabilityFeedback, "error", `Availability check failed: ${parseError(error)}`);
   }
 });
+
+resetSagaLane();
+setEmptyCard(createdOrderCard, "No order created yet.");
+setEmptyCard(flowOrderView, "No data");
+setEmptyCard(flowPaymentView, "No data");
+setEmptyCard(flowShippingView, "No data");
+setEmptyCard(flowNotifyOrderView, "No data");
+setEmptyCard(flowNotifyCustomerView, "No data");
 
 loadInventory();
 checkGatewayHealth();

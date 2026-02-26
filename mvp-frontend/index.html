@@ -86,7 +86,10 @@
         </div>
       </form>
       <div id="order-feedback" class="status status-neutral">Waiting for action.</div>
-      <pre id="created-order" class="json-view">No order created yet.</pre>
+      <article class="entity-panel">
+        <h3>Latest Order Snapshot</h3>
+        <div id="created-order-card" class="entity-card empty">No order created yet.</div>
+      </article>
     </section>
 
     <section class="card" id="flow-card">
@@ -108,28 +111,52 @@
         </div>
       </form>
 
-      <div class="mini-grid">
+      <p class="hint">Event-driven lane updates from order, payment, shipping, and notification services.</p>
+      <div id="saga-lane" class="saga-lane">
+        <article id="saga-order" class="saga-node saga-wait">
+          <p>Order</p>
+          <span>Awaiting lookup</span>
+        </article>
+        <article id="saga-inventory" class="saga-node saga-wait">
+          <p>Inventory</p>
+          <span>Pending reservation</span>
+        </article>
+        <article id="saga-payment" class="saga-node saga-wait">
+          <p>Payment</p>
+          <span>Pending payment event</span>
+        </article>
+        <article id="saga-shipping" class="saga-node saga-wait">
+          <p>Shipping</p>
+          <span>Pending shipment event</span>
+        </article>
+        <article id="saga-notification" class="saga-node saga-wait">
+          <p>Notification</p>
+          <span>Pending outbound message</span>
+        </article>
+      </div>
+
+      <div class="mini-grid cards-grid">
         <article>
-          <h3>Order</h3>
-          <pre id="flow-order" class="json-view">No data</pre>
+          <h3>Order Service</h3>
+          <div id="flow-order" class="entity-card empty">No data</div>
         </article>
         <article>
-          <h3>Payment</h3>
-          <pre id="flow-payment" class="json-view">No data</pre>
+          <h3>Payment Service</h3>
+          <div id="flow-payment" class="entity-card empty">No data</div>
         </article>
         <article>
-          <h3>Shipping</h3>
-          <pre id="flow-shipping" class="json-view">No data</pre>
+          <h3>Shipping Service</h3>
+          <div id="flow-shipping" class="entity-card empty">No data</div>
         </article>
         <article>
           <h3>Notifications by Order</h3>
-          <pre id="flow-notify-order" class="json-view">No data</pre>
+          <div id="flow-notify-order" class="entity-card empty">No data</div>
+        </article>
+        <article>
+          <h3>Notifications by Customer</h3>
+          <div id="flow-notify-customer" class="entity-card empty">No data</div>
         </article>
       </div>
-      <article>
-        <h3>Notifications by Customer</h3>
-        <pre id="flow-notify-customer" class="json-view">No data</pre>
-      </article>
       <div id="flow-feedback" class="status status-neutral">Ready.</div>
     </section>
 
