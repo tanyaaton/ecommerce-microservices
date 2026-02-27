@@ -1,9 +1,9 @@
 # E-commerce Microservices with Saga Pattern
 
-![Version](https://img.shields.io/badge/version-1.0.0-blue.svg)
+![Version](https://img.shields.io/badge/version-1.3.0-blue.svg)
 ![Java](https://img.shields.io/badge/Java-17-orange.svg)
 ![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.2.12-green.svg)
-![Last Updated](https://img.shields.io/badge/last%20updated-2025--05--26-brightgreen.svg)
+![Last Updated](https://img.shields.io/badge/last%20updated-2026--02--27-brightgreen.svg)
 
 A professional implementation of an e-commerce system using microservice architecture with Saga pattern for distributed transaction management.
 
