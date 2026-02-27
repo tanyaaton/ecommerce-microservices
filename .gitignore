@@ -55,3 +55,6 @@ application-*.properties
 # --- Keystores & sensitive files ---
 *.jks
 *.keystore
+
+# --- pgAdmin password file ---
+pgadmin-password.txt
