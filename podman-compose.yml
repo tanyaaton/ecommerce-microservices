@@ -84,16 +84,6 @@ services:
       - ecommerce-network
     volumes:
       - pgadmin-data:/var/lib/pgadmin
-      - ./pgadmin-servers.json:/pgadmin4/servers.json:ro
-      - ./pgadmin-password.txt:/pgadmin4/pgpassfile:ro
-    entrypoint: >
-      /bin/sh -c "
-      mkdir -p /var/lib/pgadmin/storage/admin_admin.com;
-      cp /pgadmin4/pgpassfile /var/lib/pgadmin/storage/admin_admin.com/;
-      chmod 600 /var/lib/pgadmin/storage/admin_admin.com/pgpassfile;
-      chown pgadmin:pgadmin /var/lib/pgadmin/storage/admin_admin.com/pgpassfile;
-      /entrypoint.sh
-      "
 
 
   mongodb:

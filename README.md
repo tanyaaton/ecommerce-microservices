@@ -950,30 +950,31 @@ The Kafka UI provides a web interface to monitor and manage Kafka:
 
 ### pgAdmin Features
 
-pgAdmin provides a web-based PostgreSQL management interface with **automatic server configuration**:
+pgAdmin provides a web-based PostgreSQL management interface:
 
 **Login Credentials:**
 - Email: `admin@admin.com`
 - Password: `admin`
 
-**Automatic Setup:**
-The PostgreSQL server is **pre-configured automatically**! Just:
+**First-time Setup:**
 1. Access pgAdmin at `http://localhost:5050`
 2. Login with the credentials above
-3. Expand "Servers" → "Ecommerce PostgreSQL" in the left sidebar
-4. The connection is already configured and password is saved!
+3. Right-click "Servers" → "Register" → "Server"
+4. Configure connection:
+   - **General Tab:**
+     - Name: `Ecommerce PostgreSQL`
+   - **Connection Tab:**
+     - Host: `postgres`
+     - Port: `5432`
+     - Username: `postgres`
+     - Password: `postgres`
+     - Save password: ✓
+5. Click "Save"
 
 **Available Databases:**
 - `order_db` - Order Service data (orders, order_items)
 - `payment_db` - Payment Service data (payments)
 - `shipping_db` - Shipping Service data (shipments)
-
-**Pre-configured Connection:**
-- Host: `postgres`
-- Port: `5432`
-- Username: `postgres`
-- Password: Automatically saved
-- Maintenance DB: `postgres`
 
 **Useful for debugging:**
 - Query order data directly
@@ -982,7 +983,6 @@ The PostgreSQL server is **pre-configured automatically**! Just:
 - Monitor database schema
 - Execute SQL queries
 - View table relationships
-- No manual configuration needed!
 
 ### MVP Frontend Console
 
