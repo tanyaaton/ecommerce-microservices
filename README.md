@@ -29,41 +29,104 @@ This project implements a robust e-commerce system using a microservices archite
 
 ## Architecture
 
-The architecture follows the microservices pattern with the following components:
+### High-Level System Architecture
 
 ```mermaid
-graph TD
-    Client[Client Applications] --> ApiGateway[API Gateway]
-    ApiGateway --> OrderService[Order Service]
-    ApiGateway --> InventoryService[Inventory Service]
-    ApiGateway --> PaymentService[Payment Service]
-    ApiGateway --> ShippingService[Shipping Service]
-    ApiGateway --> NotificationService[Notification Service]
+graph TB
+    subgraph "Client Layer"
+        Client[Web/Mobile Clients]
+        Frontend[MVP Frontend<br/>Port 3000]
+    end
     
-    OrderService -- Events --> Kafka[Kafka]
-    InventoryService -- Events --> Kafka
-    PaymentService -- Events --> Kafka
-    ShippingService -- Events --> Kafka
-    NotificationService -- Events --> Kafka
+    subgraph "API Gateway Layer"
+        Gateway[API Gateway<br/>Port 8080<br/>Spring Cloud Gateway]
+    end
     
-    Kafka -- Events --> OrderService
-    Kafka -- Events --> InventoryService
-    Kafka -- Events --> PaymentService
-    Kafka -- Events --> ShippingService
-    Kafka -- Events --> NotificationService
+    subgraph "Service Discovery"
+        Eureka[Service Registry<br/>Port 8761<br/>Netflix Eureka]
+    end
     
-    OrderService --> OrderDB[(PostgreSQL)]
-    InventoryService --> InventoryDB[(MongoDB)]
-    PaymentService --> PaymentDB[(PostgreSQL)]
-    ShippingService --> ShippingDB[(PostgreSQL)]
-    NotificationService --> NotificationDB[(MongoDB)]
-    NotificationService --> Redis[(Redis)]
+    subgraph "Microservices Layer"
+        OrderSvc[Order Service<br/>Port 8081]
+        InventorySvc[Inventory Service<br/>Port 8082]
+        PaymentSvc[Payment Service<br/>Port 8083]
+        NotificationSvc[Notification Service<br/>Port 8084]
+        ShippingSvc[Shipping Service<br/>Port 8085]
+    end
     
-    ServiceRegistry[Service Registry] --> OrderService
-    ServiceRegistry --> InventoryService
-    ServiceRegistry --> PaymentService
-    ServiceRegistry --> ShippingService
-    ServiceRegistry --> NotificationService
+    subgraph "Event Streaming"
+        Kafka[Apache Kafka<br/>Port 9092]
+        Zookeeper[Zookeeper<br/>Port 2181]
+    end
+    
+    subgraph "Data Layer"
+        PostgreSQL[(PostgreSQL<br/>Port 5432<br/>Order, Payment, Shipping)]
+        MongoDB[(MongoDB<br/>Port 27017<br/>Inventory, Notification)]
+        Redis[(Redis<br/>Port 6379<br/>Cache)]
+    end
+    
+    Client --> Frontend
+    Frontend --> Gateway
+    Client --> Gateway
+    
+    Gateway --> OrderSvc
+    Gateway --> InventorySvc
+    Gateway --> PaymentSvc
+    Gateway --> NotificationSvc
+    Gateway --> ShippingSvc
+    
+    OrderSvc -.->|Register| Eureka
+    InventorySvc -.->|Register| Eureka
+    PaymentSvc -.->|Register| Eureka
+    NotificationSvc -.->|Register| Eureka
+    ShippingSvc -.->|Register| Eureka
+    Gateway -.->|Discover| Eureka
+    
+    OrderSvc -->|Publish/Subscribe| Kafka
+    InventorySvc -->|Publish/Subscribe| Kafka
+    PaymentSvc -->|Publish/Subscribe| Kafka
+    NotificationSvc -->|Subscribe| Kafka
+    ShippingSvc -->|Publish/Subscribe| Kafka
+    
+    Kafka --> Zookeeper
+    
+    OrderSvc --> PostgreSQL
+    PaymentSvc --> PostgreSQL
+    ShippingSvc --> PostgreSQL
+    InventorySvc --> MongoDB
+    NotificationSvc --> MongoDB
+    NotificationSvc --> Redis
+    
+    style Gateway fill:#4CAF50
+    style Eureka fill:#2196F3
+    style Kafka fill:#FF9800
+    style PostgreSQL fill:#336791
+    style MongoDB fill:#47A248
+    style Redis fill:#DC382D
+```
+
+### Microservices Communication Pattern
+
+```mermaid
+graph LR
+    subgraph "Synchronous Communication"
+        Client[Client] -->|HTTP/REST| Gateway[API Gateway]
+        Gateway -->|HTTP/REST| Services[Microservices]
+    end
+    
+    subgraph "Asynchronous Communication"
+        Services -->|Events| Kafka[Kafka Topics]
+        Kafka -->|Events| Services
+    end
+    
+    subgraph "Service Discovery"
+        Services -.->|Register/Heartbeat| Eureka[Eureka Server]
+        Gateway -.->|Service Lookup| Eureka
+    end
+    
+    style Gateway fill:#4CAF50
+    style Kafka fill:#FF9800
+    style Eureka fill:#2196F3
 ```
 
 ## Microservices
@@ -112,41 +175,242 @@ graph TD
 
 ## Saga Pattern Implementation
 
-This project implements the Saga pattern using a choreography-based approach:
+This project implements the **Choreography-based Saga Pattern** for distributed transaction management across microservices.
 
-### Order Processing Flow:
+### Saga Pattern Overview
 
-1. **Order Creation**:
-    - Customer places an order
-    - Order service creates an order with PENDING status
-    - Order service publishes OrderCreatedEvent
+```mermaid
+graph LR
+    subgraph "Choreography-based Saga"
+        A[Service A] -->|Event| B[Event Bus]
+        B -->|Event| C[Service B]
+        C -->|Event| B
+        B -->|Event| D[Service C]
+        D -->|Event| B
+        B -->|Event| A
+    end
+    
+    style B fill:#FF9800
+```
 
-2. **Inventory Reservation**:
-    - Inventory service consumes OrderCreatedEvent
-    - Checks product availability
-    - Reserves inventory if available
-    - Publishes InventoryReservedEvent or InventoryReservationFailedEvent
+### Complete Order Processing Saga Flow
 
-3. **Payment Processing**:
-    - Payment service consumes InventoryReservedEvent
-    - Processes payment
-    - Publishes PaymentProcessedEvent or PaymentFailedEvent
+```mermaid
+sequenceDiagram
+    participant Client
+    participant API Gateway
+    participant Order Service
+    participant Kafka
+    participant Inventory Service
+    participant Payment Service
+    participant Shipping Service
+    participant Notification Service
+    
+    Client->>API Gateway: POST /api/orders
+    API Gateway->>Order Service: Create Order
+    
+    activate Order Service
+    Order Service->>Order Service: Create Order (PENDING)
+    Order Service->>Kafka: Publish OrderCreatedEvent
+    deactivate Order Service
+    
+    Order Service-->>API Gateway: Order Created Response
+    API Gateway-->>Client: 201 Created
+    
+    Kafka->>Inventory Service: OrderCreatedEvent
+    activate Inventory Service
+    Inventory Service->>Inventory Service: Check Availability
+    alt Inventory Available
+        Inventory Service->>Inventory Service: Reserve Inventory
+        Inventory Service->>Kafka: Publish InventoryReservedEvent
+    else Inventory Not Available
+        Inventory Service->>Kafka: Publish InventoryReservationFailedEvent
+    end
+    deactivate Inventory Service
+    
+    Kafka->>Order Service: InventoryReservedEvent
+    Order Service->>Order Service: Update Status (INVENTORY_RESERVED)
+    
+    Kafka->>Notification Service: OrderCreatedEvent
+    Notification Service->>Notification Service: Send Order Confirmation
+    
+    Kafka->>Payment Service: InventoryReservedEvent
+    activate Payment Service
+    Payment Service->>Payment Service: Process Payment
+    alt Payment Success
+        Payment Service->>Kafka: Publish PaymentProcessedEvent
+    else Payment Failed
+        Payment Service->>Kafka: Publish PaymentFailedEvent
+    end
+    deactivate Payment Service
+    
+    Kafka->>Order Service: PaymentProcessedEvent
+    Order Service->>Order Service: Update Status (PAYMENT_COMPLETED)
+    
+    Kafka->>Notification Service: PaymentProcessedEvent
+    Notification Service->>Notification Service: Send Payment Confirmation
+    
+    Kafka->>Shipping Service: PaymentProcessedEvent
+    activate Shipping Service
+    Shipping Service->>Shipping Service: Create Shipment
+    alt Shipping Success
+        Shipping Service->>Kafka: Publish ShipmentProcessedEvent
+    else Shipping Failed
+        Shipping Service->>Kafka: Publish ShipmentFailedEvent
+    end
+    deactivate Shipping Service
+    
+    Kafka->>Order Service: ShipmentProcessedEvent
+    Order Service->>Order Service: Update Status (SHIPPED)
+    
+    Kafka->>Notification Service: ShipmentProcessedEvent
+    Notification Service->>Notification Service: Send Shipping Notification
+```
 
-4. **Shipping Creation**:
-    - Shipping service consumes PaymentProcessedEvent
-    - Creates shipping record
-    - Publishes ShipmentProcessedEvent or ShipmentFailedEvent
+### Saga Compensation Flow (Failure Scenario)
 
-5. **Order Completion**:
-    - Order service updates order status to COMPLETED
+```mermaid
+sequenceDiagram
+    participant Order Service
+    participant Kafka
+    participant Inventory Service
+    participant Payment Service
+    participant Notification Service
+    
+    Note over Order Service,Notification Service: Happy Path Until Payment
+    
+    Order Service->>Kafka: OrderCreatedEvent
+    Kafka->>Inventory Service: OrderCreatedEvent
+    Inventory Service->>Inventory Service: Reserve Inventory ✓
+    Inventory Service->>Kafka: InventoryReservedEvent
+    
+    Kafka->>Payment Service: InventoryReservedEvent
+    Payment Service->>Payment Service: Process Payment ✗
+    Payment Service->>Kafka: PaymentFailedEvent
+    
+    Note over Order Service,Notification Service: Compensation Begins
+    
+    Kafka->>Inventory Service: PaymentFailedEvent
+    activate Inventory Service
+    Inventory Service->>Inventory Service: Release Reserved Inventory
+    Inventory Service->>Inventory Service: Rollback Compensation
+    deactivate Inventory Service
+    
+    Kafka->>Order Service: PaymentFailedEvent
+    Order Service->>Order Service: Update Status (FAILED)
+    
+    Kafka->>Notification Service: PaymentFailedEvent
+    Notification Service->>Notification Service: Send Failure Notification
+    
+    Note over Order Service,Notification Service: Saga Compensated Successfully
+```
 
-### Compensation Transactions:
+### Order Status State Machine
 
-If any step fails, the system executes compensation transactions to maintain consistency:
+```mermaid
+stateDiagram-v2
+    [*] --> PENDING: Order Created
+    
+    PENDING --> INVENTORY_RESERVED: Inventory Reserved
+    PENDING --> CANCELLED: Inventory Failed
+    
+    INVENTORY_RESERVED --> PAYMENT_COMPLETED: Payment Success
+    INVENTORY_RESERVED --> FAILED: Payment Failed
+    
+    PAYMENT_COMPLETED --> SHIPPED: Shipment Created
+    PAYMENT_COMPLETED --> FAILED: Shipment Failed
+    
+    SHIPPED --> COMPLETED: Delivery Confirmed
+    
+    CANCELLED --> [*]
+    FAILED --> [*]
+    COMPLETED --> [*]
+    
+    note right of PENDING
+        Initial state when
+        order is created
+    end note
+    
+    note right of FAILED
+        Compensation transactions
+        executed automatically
+    end note
+```
 
-- **Payment Failure**: Inventory service releases reserved inventory
-- **Shipping Failure**: Payment service refunds payment, Inventory service releases inventory
-- **Notification Service**: Informs the customer about transaction status (success/failure)
+### Kafka Topics and Event Flow
+
+```mermaid
+graph TB
+    subgraph "Event Publishers"
+        OrderSvc[Order Service]
+        InventorySvc[Inventory Service]
+        PaymentSvc[Payment Service]
+        ShippingSvc[Shipping Service]
+    end
+    
+    subgraph "Kafka Topics"
+        OrderTopic[order-events]
+        InventoryTopic[inventory-events]
+        PaymentTopic[payment-events]
+        ShippingTopic[shipping-events]
+    end
+    
+    subgraph "Event Subscribers"
+        OrderSub[Order Service]
+        InventorySub[Inventory Service]
+        PaymentSub[Payment Service]
+        NotificationSub[Notification Service]
+    end
+    
+    OrderSvc -->|OrderCreatedEvent| OrderTopic
+    InventorySvc -->|InventoryReservedEvent<br/>InventoryReservationFailedEvent| InventoryTopic
+    PaymentSvc -->|PaymentProcessedEvent<br/>PaymentFailedEvent| PaymentTopic
+    ShippingSvc -->|ShipmentProcessedEvent<br/>ShipmentFailedEvent| ShippingTopic
+    
+    OrderTopic -->|Subscribe| InventorySub
+    OrderTopic -->|Subscribe| NotificationSub
+    
+    InventoryTopic -->|Subscribe| OrderSub
+    InventoryTopic -->|Subscribe| PaymentSub
+    
+    PaymentTopic -->|Subscribe| OrderSub
+    PaymentTopic -->|Subscribe| InventorySub
+    PaymentTopic -->|Subscribe| NotificationSub
+    
+    ShippingTopic -->|Subscribe| OrderSub
+    ShippingTopic -->|Subscribe| NotificationSub
+    
+    style OrderTopic fill:#FF6B6B
+    style InventoryTopic fill:#4ECDC4
+    style PaymentTopic fill:#45B7D1
+    style ShippingTopic fill:#FFA07A
+```
+
+### Event-Driven Architecture Details
+
+#### Event Types and Handlers
+
+| Service | Publishes | Subscribes To | Compensation Action |
+|---------|-----------|---------------|---------------------|
+| **Order Service** | `OrderCreatedEvent` | `InventoryReservedEvent`<br/>`InventoryReservationFailedEvent`<br/>`PaymentProcessedEvent`<br/>`PaymentFailedEvent`<br/>`ShipmentProcessedEvent`<br/>`ShipmentFailedEvent` | Update order status |
+| **Inventory Service** | `InventoryReservedEvent`<br/>`InventoryReservationFailedEvent` | `OrderCreatedEvent`<br/>`PaymentFailedEvent` | Release reserved inventory |
+| **Payment Service** | `PaymentProcessedEvent`<br/>`PaymentFailedEvent` | `InventoryReservedEvent` | Refund payment (if needed) |
+| **Shipping Service** | `ShipmentProcessedEvent`<br/>`ShipmentFailedEvent` | `PaymentProcessedEvent` | Cancel shipment |
+| **Notification Service** | None | `OrderCreatedEvent`<br/>`PaymentProcessedEvent`<br/>`PaymentFailedEvent`<br/>`ShipmentProcessedEvent` | Send notifications |
+
+### Saga Guarantees
+
+1. **Atomicity**: Either all steps complete successfully, or compensating transactions restore the system to a consistent state
+2. **Consistency**: Each service maintains its own data consistency
+3. **Isolation**: Services operate independently without locking shared resources
+4. **Durability**: Events are persisted in Kafka, ensuring no message loss
+
+### Compensation Transaction Rules
+
+- **Inventory Reservation Failure** → Order cancelled immediately
+- **Payment Failure** → Inventory released, order marked as failed
+- **Shipping Failure** → Payment refunded, inventory released, order marked as failed
+- **All Failures** → Customer notified with appropriate message
 
 ## Project Structure
 
