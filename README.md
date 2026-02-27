@@ -631,9 +631,28 @@ http://localhost:8761
 # API Gateway Health Check
 http://localhost:8080/actuator/health
 
+# Kafka UI - Monitor Topics, Messages, and Consumers
+http://localhost:8090
+
 # MVP Frontend Test Console
 http://localhost:3000
 ```
+
+### Kafka UI Features
+
+The Kafka UI provides a web interface to monitor and manage Kafka:
+
+- **Topics**: View all Kafka topics (order-events, inventory-events, payment-events, shipping-events)
+- **Messages**: Browse and search messages in real-time
+- **Consumers**: Monitor consumer groups and their lag
+- **Brokers**: Check broker health and configuration
+- **Schema Registry**: View message schemas (if configured)
+
+**Useful for debugging:**
+- See what events are being published
+- Verify event payloads and structure
+- Monitor consumer lag and processing
+- Troubleshoot message delivery issues
 
 ### MVP Frontend Console
 
