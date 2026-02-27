@@ -333,11 +333,16 @@ function renderInventory(items) {
       const safeId = escapeHtml(item.id || "");
       const safeName = escapeHtml(item.name || "");
       const encodedName = encodeURIComponent(item.name || "");
+      const available = item.availableQuantity ?? 0;
+      const reserved = item.reservedQuantity ?? 0;
+      const total = available + reserved;
       return `
         <tr>
           <td><code>${safeId}</code></td>
           <td>${safeName}</td>
-          <td>${escapeHtml(item.availableQuantity ?? 0)}</td>
+          <td>${escapeHtml(available)}</td>
+          <td>${escapeHtml(reserved)}</td>
+          <td>${escapeHtml(total)}</td>
           <td><button class="btn btn-small use-item" type="button" data-id="${safeId}" data-name="${encodedName}">Use</button></td>
         </tr>
       `;
@@ -351,6 +356,8 @@ function renderInventory(items) {
           <th>ID</th>
           <th>Name</th>
           <th>Available</th>
+          <th>Reserved</th>
+          <th>Total</th>
           <th>Action</th>
         </tr>
       </thead>
