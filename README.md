@@ -410,6 +410,297 @@ graph TB
 - **Inventory Reservation Failure** → Order cancelled immediately
 - **Payment Failure** → Inventory released, order marked as failed
 - **Shipping Failure** → Payment refunded, inventory released, order marked as failed
+
+## Code Architecture & Design Patterns
+
+### Layered Architecture Overview
+
+This project follows a **Layered Architecture** (also known as N-Tier Architecture) with **Domain-Driven Design (DDD)** principles, combined with **Event-Driven Architecture** for inter-service communication.
+
+```mermaid
+graph TB
+    subgraph "Presentation Layer"
+        Controller[Controllers<br/>@RestController]
+    end
+    
+    subgraph "Application Layer"
+        Service[Service Interfaces<br/>Business Logic]
+        ServiceImpl[Service Implementations<br/>@Service]
+        DTO[DTOs<br/>Request/Response]
+    end
+    
+    subgraph "Domain Layer"
+        Model[Domain Models<br/>@Entity]
+        Event[Domain Events<br/>Event Objects]
+    end
+    
+    subgraph "Infrastructure Layer"
+        Repository[Repositories<br/>@Repository<br/>JpaRepository]
+        Kafka[Kafka Integration<br/>Event Publishing]
+        Database[(Database<br/>PostgreSQL/MongoDB)]
+    end
+    
+    Controller -->|Uses| Service
+    Service -->|Implemented by| ServiceImpl
+    Controller -->|Receives/Returns| DTO
+    ServiceImpl -->|Uses| Repository
+    ServiceImpl -->|Publishes| Event
+    ServiceImpl -->|Maps to/from| Model
+    Repository -->|Persists| Model
+    Repository -->|Accesses| Database
+    Kafka -->|Sends| Event
+    
+    style Controller fill:#4CAF50
+    style Service fill:#2196F3
+    style ServiceImpl fill:#2196F3
+    style Model fill:#FF9800
+    style Repository fill:#9C27B0
+    style Database fill:#607D8B
+```
+
+### Microservice Internal Architecture
+
+Each microservice follows the same layered structure:
+
+```mermaid
+graph LR
+    subgraph "Order Service Example"
+        direction TB
+        
+        subgraph "Layer 1: Presentation"
+            OC[OrderController]
+        end
+        
+        subgraph "Layer 2: Application"
+            OS[OrderService Interface]
+            OSI[OrderServiceImpl]
+            OREQ[OrderRequest DTO]
+            ORES[OrderResponse DTO]
+        end
+        
+        subgraph "Layer 3: Domain"
+            OM[Order Entity]
+            OI[OrderItem Entity]
+            OCE[OrderCreatedEvent]
+        end
+        
+        subgraph "Layer 4: Infrastructure"
+            OR[OrderRepository]
+            KT[KafkaTemplate]
+            PG[(PostgreSQL)]
+        end
+        
+        subgraph "Layer 5: Integration"
+            OSH[OrderSagaHandler]
+            KC[Kafka Consumer]
+        end
+        
+        OC -->|Calls| OS
+        OS -->|Implemented by| OSI
+        OC -->|Receives| OREQ
+        OC -->|Returns| ORES
+        OSI -->|Uses| OR
+        OSI -->|Publishes via| KT
+        OSI -->|Creates| OM
+        OSI -->|Emits| OCE
+        OR -->|Persists| OM
+        OR -->|Accesses| PG
+        KC -->|Consumes Events| OSH
+        OSH -->|Updates| OSI
+    end
+    
+    style OC fill:#4CAF50
+    style OS fill:#2196F3
+    style OSI fill:#2196F3
+    style OM fill:#FF9800
+    style OR fill:#9C27B0
+```
+
+### Design Patterns Used
+
+```mermaid
+mindmap
+  root((Design Patterns))
+    Architectural Patterns
+      Microservices Architecture
+      Event-Driven Architecture
+      Saga Pattern Choreography
+      API Gateway Pattern
+      Service Registry Pattern
+    
+    Structural Patterns
+      Layered Architecture
+      Repository Pattern
+      DTO Pattern Data Transfer Object
+      Dependency Injection
+    
+    Behavioral Patterns
+      Observer Pattern via Kafka
+      Strategy Pattern Service Interfaces
+      Template Method in Base Classes
+    
+    Integration Patterns
+      Event Sourcing Partial
+      CQRS Separation of Concerns
+      Circuit Breaker via Spring Cloud
+      Service Discovery via Eureka
+```
+
+### Layer Responsibilities
+
+```mermaid
+graph TB
+    subgraph "1. Presentation Layer (Controller)"
+        C1[HTTP Request Handling]
+        C2[Input Validation]
+        C3[Response Formatting]
+        C4[REST API Endpoints]
+    end
+    
+    subgraph "2. Application Layer (Service)"
+        S1[Business Logic]
+        S2[Transaction Management]
+        S3[DTO Mapping]
+        S4[Event Publishing]
+        S5[Orchestration]
+    end
+    
+    subgraph "3. Domain Layer (Model/Entity)"
+        D1[Business Entities]
+        D2[Domain Rules]
+        D3[Value Objects]
+        D4[Domain Events]
+    end
+    
+    subgraph "4. Infrastructure Layer (Repository)"
+        I1[Data Persistence]
+        I2[Database Queries]
+        I3[External Service Calls]
+        I4[Message Queue Integration]
+    end
+    
+    C1 --> S1
+    C2 --> S1
+    S1 --> D1
+    S2 --> I1
+    S4 --> I4
+    D1 --> I1
+    
+    style C1 fill:#4CAF50
+    style S1 fill:#2196F3
+    style D1 fill:#FF9800
+    style I1 fill:#9C27B0
+```
+
+### Package Structure Pattern
+
+```mermaid
+graph TB
+    subgraph "Service Package Structure"
+        Root[com.hacisimsek.service-name]
+        
+        Root --> Controller[controller/<br/>REST Controllers]
+        Root --> Service[service/<br/>Business Interfaces]
+        Root --> ServiceImpl[service/impl/<br/>Service Implementations]
+        Root --> Model[model/<br/>Domain Entities]
+        Root --> Repository[repository/<br/>Data Access]
+        Root --> DTO[dto/<br/>Data Transfer Objects]
+        Root --> Config[config/<br/>Configuration Classes]
+        Root --> Saga[saga/<br/>Saga Handlers]
+    end
+    
+    Controller -.->|Uses| Service
+    Service -.->|Implemented by| ServiceImpl
+    ServiceImpl -.->|Uses| Repository
+    ServiceImpl -.->|Works with| Model
+    Controller -.->|Uses| DTO
+    Saga -.->|Calls| Service
+    
+    style Controller fill:#4CAF50
+    style Service fill:#2196F3
+    style ServiceImpl fill:#2196F3
+    style Model fill:#FF9800
+    style Repository fill:#9C27B0
+```
+
+### Request Flow Pattern
+
+```mermaid
+sequenceDiagram
+    participant Client
+    participant Controller
+    participant Service
+    participant Repository
+    participant Database
+    participant Kafka
+    
+    Client->>Controller: HTTP POST /api/orders
+    activate Controller
+    
+    Controller->>Controller: Validate Request DTO
+    Controller->>Service: createOrder(OrderRequest)
+    activate Service
+    
+    Service->>Service: Map DTO to Entity
+    Service->>Service: Apply Business Logic
+    Service->>Repository: save(Order)
+    activate Repository
+    
+    Repository->>Database: INSERT INTO orders
+    Database-->>Repository: Order Saved
+    deactivate Repository
+    
+    Service->>Kafka: Publish OrderCreatedEvent
+    Service->>Service: Map Entity to Response DTO
+    Service-->>Controller: OrderResponse
+    deactivate Service
+    
+    Controller-->>Client: HTTP 201 Created
+    deactivate Controller
+    
+    Note over Kafka: Event triggers Saga flow<br/>in other services
+```
+
+### Dependency Injection Pattern
+
+```mermaid
+graph LR
+    subgraph "Spring Dependency Injection"
+        A[@RestController] -->|@RequiredArgsConstructor| B[Service Interface]
+        C[@Service] -->|@RequiredArgsConstructor| D[Repository]
+        C -->|@RequiredArgsConstructor| E[KafkaTemplate]
+        
+        B -.->|Runtime Injection| C
+        D -.->|Spring Data JPA| F[(Database)]
+        E -.->|Spring Kafka| G[Kafka Broker]
+    end
+    
+    style A fill:#4CAF50
+    style C fill:#2196F3
+    style D fill:#9C27B0
+```
+
+### Key Architectural Principles
+
+1. **Separation of Concerns**: Each layer has a specific responsibility
+2. **Dependency Inversion**: High-level modules don't depend on low-level modules
+3. **Single Responsibility**: Each class has one reason to change
+4. **Interface Segregation**: Service interfaces define contracts
+5. **Open/Closed Principle**: Open for extension, closed for modification
+
+### Pattern Comparison
+
+| Pattern | Used In This Project | Purpose |
+|---------|---------------------|---------|
+| **MVC** | ❌ No | Web applications with views |
+| **MVP** | ❌ No | UI-heavy applications |
+| **Layered Architecture** | ✅ Yes | Separation of concerns in services |
+| **Repository Pattern** | ✅ Yes | Data access abstraction |
+| **DTO Pattern** | ✅ Yes | Data transfer between layers |
+| **Saga Pattern** | ✅ Yes | Distributed transactions |
+| **Event-Driven** | ✅ Yes | Asynchronous communication |
+| **Domain-Driven Design** | ✅ Yes | Business logic organization |
+
 - **All Failures** → Customer notified with appropriate message
 
 ## Project Structure
