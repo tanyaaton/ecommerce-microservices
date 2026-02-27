@@ -173,6 +173,53 @@ ecommerce-microservices/
 - Maven 3.8+
 - Podman with Compose support (or Docker)
 
+#### Installing Java, Maven, and Gradle on Windows
+
+**Using WinGet (Windows 11, recommended):**
+```powershell
+# Install Java (Eclipse Temurin)
+winget install EclipseAdoptium.Temurin.21.JDK
+
+# Install Maven
+winget install Apache.Maven
+
+# Install Gradle
+winget install Gradle.Gradle
+
+# Verify installations
+java -version
+mvn -version
+gradle -version
+```
+
+**Using Scoop (Alternative):**
+```powershell
+# Install Scoop
+Set-ExecutionPolicy RemoteSigned -Scope CurrentUser
+irm get.scoop.sh | iex
+
+# Add Java bucket
+scoop bucket add java
+
+# Install tools
+scoop install temurin21-jdk
+scoop install maven
+scoop install gradle
+```
+
+**Using Chocolatey (Alternative):**
+```powershell
+# Install Chocolatey (as Administrator)
+Set-ExecutionPolicy Bypass -Scope Process -Force
+[System.Net.ServicePointManager]::SecurityProtocol = [System.Net.ServicePointManager]::SecurityProtocol -bor 3072
+iex ((New-Object System.Net.WebClient).DownloadString('https://community.chocolatey.org/install.ps1'))
+
+# Install tools
+choco install temurin21
+choco install maven
+choco install gradle
+```
+
 ### Installing Podman
 
 #### macOS
