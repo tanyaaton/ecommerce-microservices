@@ -634,6 +634,9 @@ http://localhost:8080/actuator/health
 # Kafka UI - Monitor Topics, Messages, and Consumers
 http://localhost:8090
 
+# pgAdmin - PostgreSQL Database Management
+http://localhost:5050
+
 # MVP Frontend Test Console
 http://localhost:3000
 ```
@@ -653,6 +656,42 @@ The Kafka UI provides a web interface to monitor and manage Kafka:
 - Verify event payloads and structure
 - Monitor consumer lag and processing
 - Troubleshoot message delivery issues
+
+### pgAdmin Features
+
+pgAdmin provides a web-based PostgreSQL management interface:
+
+**Login Credentials:**
+- Email: `admin@admin.com`
+- Password: `admin`
+
+**First-time Setup:**
+1. Access pgAdmin at `http://localhost:5050`
+2. Login with the credentials above
+3. Right-click "Servers" → "Register" → "Server"
+4. Configure connection:
+   - **General Tab:**
+     - Name: `Ecommerce PostgreSQL`
+   - **Connection Tab:**
+     - Host: `postgres`
+     - Port: `5432`
+     - Username: `postgres`
+     - Password: `postgres`
+     - Save password: ✓
+5. Click "Save"
+
+**Available Databases:**
+- `order_db` - Order Service data (orders, order_items)
+- `payment_db` - Payment Service data (payments)
+- `shipping_db` - Shipping Service data (shipments)
+
+**Useful for debugging:**
+- Query order data directly
+- Check payment records
+- Verify shipment creation
+- Monitor database schema
+- Execute SQL queries
+- View table relationships
 
 ### MVP Frontend Console
 
