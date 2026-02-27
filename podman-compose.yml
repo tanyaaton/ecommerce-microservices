@@ -35,6 +35,8 @@ services:
     tmpfs:
       - /var/lib/kafka/data
     networks:
+      - ecommerce-network
+
   kafka-ui:
     image: provectuslabs/kafka-ui:latest
     container_name: kafka-ui
@@ -65,6 +67,7 @@ services:
       - ./scripts/create-multiple-postgres-dbs.sh:/docker-entrypoint-initdb.d/create-multiple-postgres-dbs.sh
     networks:
       - ecommerce-network
+
   pgadmin:
     image: dpage/pgadmin4:latest
     container_name: pgadmin
