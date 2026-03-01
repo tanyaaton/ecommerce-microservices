@@ -13,6 +13,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.Optional;
 import java.util.Random;
 import java.util.UUID;
 
@@ -84,15 +85,13 @@ public class ShippingServiceImpl implements ShippingService {
     }
 
     @Override
-    public Shipment getShipmentByOrderId(UUID orderId) {
-        return shipmentRepository.findByOrderId(orderId)
-                .orElseThrow(() -> new RuntimeException("Shipment not found for order: " + orderId));
+    public Optional<Shipment> getShipmentByOrderId(UUID orderId) {
+        return shipmentRepository.findByOrderId(orderId);
     }
 
     @Override
-    public Shipment getShipmentById(UUID shipmentId) {
-        return shipmentRepository.findById(shipmentId)
-                .orElseThrow(() -> new RuntimeException("Shipment not found with ID: " + shipmentId));
+    public Optional<Shipment> getShipmentById(UUID shipmentId) {
+        return shipmentRepository.findById(shipmentId);
     }
 
     private String getRandomCarrier() {

@@ -101,6 +101,25 @@ function parseHttpErrorText(message) {
   }
 }
 
+function isNotApplicable(data) {
+  return data && typeof data === "object" && String(data.status || "").toUpperCase() === "NOT_APPLICABLE";
+}
+
+function renderNotApplicableCard(element, label, data) {
+  const message = data.message || "Order was not completed — this step was skipped.";
+  element.className = "entity-card";
+  element.innerHTML = `
+    <div class="entity-head">
+      <strong>${escapeHtml(label)}</strong>
+      <span class="badge badge-neutral">NOT APPLICABLE</span>
+    </div>
+    <ul class="data-list">
+      ${row("Status", "Not Applicable")}
+      ${row("Message", message)}
+    </ul>
+  `;
+}
+
 function renderUnavailableCard(element, label, error) {
   const parsed = parseHttpErrorText(parseError(error));
   const status = parsed.code ? `HTTP ${parsed.code}` : "Unavailable";
@@ -157,6 +176,7 @@ function renderPaymentCard(element, payment) {
       ${row("Amount", toMoney(payment.amount))}
       ${row("Method", payment.paymentMethod || "-")}
       ${row("Transaction", payment.transactionId || "-")}
+      ${payment.message ? row("Message", payment.message) : ""}
     </ul>
   `;
 }
@@ -178,6 +198,7 @@ function renderShippingCard(element, shipment) {
       ${row("Carrier", shipment.carrierName || "-")}
       ${row("Tracking", shipment.trackingNumber || "-")}
       ${row("Est. delivery", shipment.estimatedDeliveryDate || "-")}
+      ${shipment.message ? row("Message", shipment.message) : ""}
     </ul>
   `;
 }
@@ -224,8 +245,15 @@ function resetSagaLane() {
 
 function updateSagaLane(orderResult, paymentResult, shippingResult, notifyOrderResult) {
   const order = orderResult.status === "fulfilled" ? orderResult.value : null;
-  const payment = paymentResult.status === "fulfilled" ? paymentResult.value : null;
-  const shipping = shippingResult.status === "fulfilled" ? shippingResult.value : null;
+  const paymentRaw = paymentResult.status === "fulfilled" ? paymentResult.value : null;
+  const shippingRaw = shippingResult.status === "fulfilled" ? shippingResult.value : null;
+
+  // Treat NOT_APPLICABLE responses as "no record" for saga logic purposes
+  const payment = isNotApplicable(paymentRaw) ? null : paymentRaw;
+  const shipping = isNotApplicable(shippingRaw) ? null : shippingRaw;
+  const paymentNotApplicable = isNotApplicable(paymentRaw);
+  const shippingNotApplicable = isNotApplicable(shippingRaw);
+
   const orderStatus = String(order?.status || "").toUpperCase();
 
   if (order) {
@@ -242,12 +270,14 @@ function updateSagaLane(orderResult, paymentResult, shippingResult, notifyOrderR
   } else if (orderStatus === "CANCELLED") {
     setSagaNode(sagaInventoryNode, "error", "Reservation cancelled");
   } else if (orderStatus === "FAILED") {
-    setSagaNode(sagaInventoryNode, "warn", "Compensation applied");
+    setSagaNode(sagaInventoryNode, "error", "Inventory reservation failed — out of stock");
   } else {
     setSagaNode(sagaInventoryNode, "ok", "Inventory reserved");
   }
 
-  if (payment) {
+  if (paymentNotApplicable) {
+    setSagaNode(sagaPaymentNode, "wait", "Skipped — order not completed");
+  } else if (payment) {
     const paymentStatus = String(payment.status || "").toUpperCase();
     if (paymentStatus === "COMPLETED") {
       setSagaNode(sagaPaymentNode, "ok", "Payment completed");
@@ -264,7 +294,9 @@ function updateSagaLane(orderResult, paymentResult, shippingResult, notifyOrderR
     setSagaNode(sagaPaymentNode, "wait", "Pending payment event");
   }
 
-  if (shipping) {
+  if (shippingNotApplicable) {
+    setSagaNode(sagaShippingNode, "wait", "Skipped — order not completed");
+  } else if (shipping) {
     setSagaNode(sagaShippingNode, "ok", shipping.status || "Shipment created");
   } else if (payment && String(payment.status || "").toUpperCase() === "COMPLETED") {
     setSagaNode(sagaShippingNode, "warn", "Waiting for shipping event");
@@ -499,13 +531,21 @@ document.getElementById("flow-form").addEventListener("submit", async (event) =>
   }
 
   if (paymentResult.status === "fulfilled") {
-    renderPaymentCard(flowPaymentView, paymentResult.value);
+    if (isNotApplicable(paymentResult.value)) {
+      renderNotApplicableCard(flowPaymentView, "Payment Service", paymentResult.value);
+    } else {
+      renderPaymentCard(flowPaymentView, paymentResult.value);
+    }
   } else {
     renderUnavailableCard(flowPaymentView, "Payment service", paymentResult.reason);
   }
 
   if (shippingResult.status === "fulfilled") {
-    renderShippingCard(flowShippingView, shippingResult.value);
+    if (isNotApplicable(shippingResult.value)) {
+      renderNotApplicableCard(flowShippingView, "Shipping Service", shippingResult.value);
+    } else {
+      renderShippingCard(flowShippingView, shippingResult.value);
+    }
   } else {
     renderUnavailableCard(flowShippingView, "Shipping service", shippingResult.reason);
   }
