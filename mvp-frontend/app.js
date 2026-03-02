@@ -66,6 +66,7 @@ function toMoney(value) {
 function toLabelKind(status) {
   const value = (status || "").toUpperCase();
   if (!value) return "neutral";
+  if (value === "NOT_APPLICABLE") return "neutral";
   if (value.includes("FAIL") || value.includes("CANCEL") || value.includes("ERROR")) return "error";
   if (value.includes("CHECK") || value.includes("PROCESS") || value.includes("PENDING")) return "warn";
   if (value.includes("COMPLETE") || value.includes("RESERVE") || value.includes("SHIP") || value.includes("SENT")) return "ok";
@@ -146,6 +147,20 @@ function renderPaymentCard(element, payment) {
     return;
   }
 
+  if (String(payment.status || "").toUpperCase() === "NOT_APPLICABLE") {
+    element.className = "entity-card";
+    element.innerHTML = `
+      <div class="entity-head">
+        <strong>Payment Service</strong>
+        ${makeBadge("NOT APPLICABLE", "neutral")}
+      </div>
+      <ul class="data-list">
+        ${row("Message", payment.message || "Order was not completed — no payment was processed.")}
+      </ul>
+    `;
+    return;
+  }
+
   element.className = "entity-card";
   element.innerHTML = `
     <div class="entity-head">
@@ -164,6 +179,20 @@ function renderPaymentCard(element, payment) {
 function renderShippingCard(element, shipment) {
   if (!shipment || typeof shipment !== "object") {
     setEmptyCard(element, "No shipment data yet.");
+    return;
+  }
+
+  if (String(shipment.status || "").toUpperCase() === "NOT_APPLICABLE") {
+    element.className = "entity-card";
+    element.innerHTML = `
+      <div class="entity-head">
+        <strong>Shipping Service</strong>
+        ${makeBadge("NOT APPLICABLE", "neutral")}
+      </div>
+      <ul class="data-list">
+        ${row("Message", shipment.message || "Order was not completed — no shipment was created.")}
+      </ul>
+    `;
     return;
   }
 
@@ -227,6 +256,12 @@ function updateSagaLane(orderResult, paymentResult, shippingResult, notifyOrderR
   const payment = paymentResult.status === "fulfilled" ? paymentResult.value : null;
   const shipping = shippingResult.status === "fulfilled" ? shippingResult.value : null;
   const orderStatus = String(order?.status || "").toUpperCase();
+  const paymentStatus = String(payment?.status || "").toUpperCase();
+  const shippingStatus = String(shipping?.status || "").toUpperCase();
+
+  // Detect out-of-stock scenario: order CANCELLED with no payment record (or NOT_APPLICABLE)
+  const isInventoryFailure = orderStatus === "CANCELLED" &&
+    (payment === null || paymentStatus === "NOT_APPLICABLE");
 
   if (order) {
     const kind = toLabelKind(order.status);
@@ -240,15 +275,16 @@ function updateSagaLane(orderResult, paymentResult, shippingResult, notifyOrderR
   } else if (["PENDING", "INVENTORY_CHECKING"].includes(orderStatus)) {
     setSagaNode(sagaInventoryNode, "warn", "Checking stock");
   } else if (orderStatus === "CANCELLED") {
-    setSagaNode(sagaInventoryNode, "error", "Reservation cancelled");
+    setSagaNode(sagaInventoryNode, "error", "Inventory reservation failed");
   } else if (orderStatus === "FAILED") {
     setSagaNode(sagaInventoryNode, "warn", "Compensation applied");
   } else {
     setSagaNode(sagaInventoryNode, "ok", "Inventory reserved");
   }
 
-  if (payment) {
-    const paymentStatus = String(payment.status || "").toUpperCase();
+  if (isInventoryFailure) {
+    setSagaNode(sagaPaymentNode, "neutral", "Skipped — order not completed");
+  } else if (payment && paymentStatus !== "NOT_APPLICABLE") {
     if (paymentStatus === "COMPLETED") {
       setSagaNode(sagaPaymentNode, "ok", "Payment completed");
     } else if (paymentStatus === "FAILED") {
@@ -258,18 +294,20 @@ function updateSagaLane(orderResult, paymentResult, shippingResult, notifyOrderR
     }
   } else if (["INVENTORY_CHECKING", "INVENTORY_RESERVED", "PAYMENT_PROCESSING"].includes(orderStatus)) {
     setSagaNode(sagaPaymentNode, "warn", "Awaiting payment event");
-  } else if (["FAILED", "CANCELLED"].includes(orderStatus)) {
+  } else if (orderStatus === "FAILED") {
     setSagaNode(sagaPaymentNode, "warn", "No payment record");
   } else {
     setSagaNode(sagaPaymentNode, "wait", "Pending payment event");
   }
 
-  if (shipping) {
+  if (isInventoryFailure) {
+    setSagaNode(sagaShippingNode, "neutral", "Skipped — order not completed");
+  } else if (shipping && shippingStatus !== "NOT_APPLICABLE") {
     setSagaNode(sagaShippingNode, "ok", shipping.status || "Shipment created");
-  } else if (payment && String(payment.status || "").toUpperCase() === "COMPLETED") {
+  } else if (payment && paymentStatus === "COMPLETED") {
     setSagaNode(sagaShippingNode, "warn", "Waiting for shipping event");
-  } else if (payment && String(payment.status || "").toUpperCase() === "FAILED") {
-    setSagaNode(sagaShippingNode, "warn", "Skipped after payment failure");
+  } else if (payment && paymentStatus === "FAILED") {
+    setSagaNode(sagaShippingNode, "neutral", "Skipped — order not completed");
   } else if (["SHIPPED", "COMPLETED"].includes(orderStatus)) {
     setSagaNode(sagaShippingNode, "error", "Shipment record missing");
   } else {

@@ -3,6 +3,7 @@ package com.hacisimsek.shipping.service.impl;
 import com.hacisimsek.common.event.payment.PaymentProcessedEvent;
 import com.hacisimsek.common.event.shipping.ShipmentFailedEvent;
 import com.hacisimsek.common.event.shipping.ShipmentProcessedEvent;
+import com.hacisimsek.shipping.exception.ResourceNotFoundException;
 import com.hacisimsek.shipping.model.Shipment;
 import com.hacisimsek.shipping.repository.ShipmentRepository;
 import com.hacisimsek.shipping.service.ShippingService;
@@ -86,13 +87,14 @@ public class ShippingServiceImpl implements ShippingService {
     @Override
     public Shipment getShipmentByOrderId(UUID orderId) {
         return shipmentRepository.findByOrderId(orderId)
-                .orElseThrow(() -> new RuntimeException("Shipment not found for order: " + orderId));
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Order was not completed — no shipment was created. This may be due to insufficient inventory stock or payment failure."));
     }
 
     @Override
     public Shipment getShipmentById(UUID shipmentId) {
         return shipmentRepository.findById(shipmentId)
-                .orElseThrow(() -> new RuntimeException("Shipment not found with ID: " + shipmentId));
+                .orElseThrow(() -> new ResourceNotFoundException("Shipment not found with ID: " + shipmentId));
     }
 
     private String getRandomCarrier() {

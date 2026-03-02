@@ -269,6 +269,8 @@ sequenceDiagram
 
 ### Saga Compensation Flow (Failure Scenario)
 
+#### Payment Failure (Inventory Reserved, Payment Declined)
+
 ```mermaid
 sequenceDiagram
     participant Order Service
@@ -303,6 +305,35 @@ sequenceDiagram
     Notification Service->>Notification Service: Send Failure Notification
     
     Note over Order Service,Notification Service: Saga Compensated Successfully
+```
+
+#### Out-of-Stock Failure (Inventory Reservation Failed)
+
+```mermaid
+sequenceDiagram
+    participant Client
+    participant Order Service
+    participant Kafka
+    participant Inventory Service
+    participant Payment Service
+    participant Shipping Service
+    
+    Client->>Order Service: POST /api/orders
+    Order Service->>Kafka: OrderCreatedEvent
+    Kafka->>Inventory Service: OrderCreatedEvent
+    Inventory Service->>Inventory Service: Check Stock ✗ (out of stock)
+    Inventory Service->>Kafka: InventoryReservationFailedEvent
+    
+    Kafka->>Order Service: InventoryReservationFailedEvent
+    Order Service->>Order Service: Update Status → CANCELLED
+    
+    Note over Payment Service,Shipping Service: No events sent — saga stops here
+    
+    Client->>Payment Service: GET /api/payments/order/{orderId}
+    Payment Service-->>Client: HTTP 200 { status: "NOT_APPLICABLE", message: "..." }
+    
+    Client->>Shipping Service: GET /api/shipping/order/{orderId}
+    Shipping Service-->>Client: HTTP 200 { status: "NOT_APPLICABLE", message: "..." }
 ```
 
 ### Order Status State Machine
@@ -407,7 +438,7 @@ graph TB
 
 ### Compensation Transaction Rules
 
-- **Inventory Reservation Failure** → Order cancelled immediately
+- **Inventory Reservation Failure** → Order cancelled immediately; payment and shipping services return `NOT_APPLICABLE` (HTTP 200) when queried
 - **Payment Failure** → Inventory released, order marked as failed
 - **Shipping Failure** → Payment refunded, inventory released, order marked as failed
 
@@ -995,6 +1026,7 @@ The project includes a lightweight frontend app for manual end-to-end testing:
   - Create an order using inventory product IDs
   - Track order/payment/shipping/notification records in one screen
   - Check inventory availability
+  - **Graceful out-of-stock display**: when an order is cancelled due to insufficient inventory, the Payment and Shipping service cards show a `NOT APPLICABLE` badge and a descriptive message instead of a red HTTP 500 error card; the Saga lane shows the Inventory node in red and the Payment/Shipping nodes in a neutral "Skipped" state
 
 ## Development Workflow
 
@@ -1122,12 +1154,54 @@ GET /api/inventory/check?productId={productId}&quantity={quantity}
 GET /api/payments/order/{orderId}
 ```
 
+**Response — payment exists (happy path):**
+```json
+{
+  "id": "...",
+  "orderId": "...",
+  "status": "COMPLETED",
+  "amount": 100.00,
+  "paymentMethod": "CREDIT_CARD",
+  "transactionId": "TXN-XXXXXXXX"
+}
+```
+
+**Response — no payment record (out-of-stock or pre-payment cancellation):**
+```json
+{
+  "status": "NOT_APPLICABLE",
+  "message": "Order was not completed — no payment was processed. This may be due to insufficient inventory stock."
+}
+```
+> Returns **HTTP 200** in both cases. No HTTP 500 is thrown.
+
 ### Shipping Service
 
 #### Get Shipment by Order ID
 ```
 GET /api/shipping/order/{orderId}
 ```
+
+**Response — shipment exists (happy path):**
+```json
+{
+  "id": "...",
+  "orderId": "...",
+  "status": "SHIPPED",
+  "carrierName": "DHL",
+  "trackingNumber": "AB123456789CD",
+  "estimatedDeliveryDate": "..."
+}
+```
+
+**Response — no shipment record (out-of-stock or payment failure):**
+```json
+{
+  "status": "NOT_APPLICABLE",
+  "message": "Order was not completed — no shipment was created. This may be due to insufficient inventory stock or payment failure."
+}
+```
+> Returns **HTTP 200** in both cases. No HTTP 500 is thrown.
 
 ### Notification Service
 
@@ -1151,12 +1225,21 @@ mvn verify -P integration-test
 ### End-to-End Testing
 Use the MVP frontend (`http://localhost:3000`), Postman, or curl to test the full order processing flow:
 
-1. Create an inventory item
+**Happy path:**
+1. Create an inventory item with sufficient quantity
 2. Create an order
-3. Check order status
-4. Verify payment creation
-5. Verify shipment creation
+3. Check order status (should reach `COMPLETED`)
+4. Verify payment creation (`GET /api/payments/order/{orderId}` → `COMPLETED`)
+5. Verify shipment creation (`GET /api/shipping/order/{orderId}` → `SHIPPED`)
 6. Verify notifications
+
+**Out-of-stock path:**
+1. Create an inventory item with quantity `0` (or order more than available)
+2. Create an order
+3. Check order status (should be `CANCELLED`)
+4. Query payment (`GET /api/payments/order/{orderId}`) → HTTP 200 with `{ "status": "NOT_APPLICABLE", ... }`
+5. Query shipping (`GET /api/shipping/order/{orderId}`) → HTTP 200 with `{ "status": "NOT_APPLICABLE", ... }`
+6. In the frontend Saga lane: Inventory node shows red, Payment and Shipping nodes show grey "Skipped" state
 
 ## Contributing
 

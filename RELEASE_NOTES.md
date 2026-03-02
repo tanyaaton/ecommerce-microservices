@@ -1,5 +1,59 @@
 # Release Notes
 
+## Version 1.4.0 (2026-03-02)
+
+### 🐛 Bug Fixes
+
+#### Graceful Out-of-Stock Handling in Saga Tracking UI
+
+Previously, when an order failed due to out-of-stock inventory, querying the payment or shipping endpoints for that order returned **HTTP 500** (unhandled `RuntimeException`), causing confusing red error cards in the frontend.
+
+**Backend changes (`payment-service` & `shipping-service`):**
+- Added `ResourceNotFoundException` custom exception class to both services
+- Added `GlobalExceptionHandler` (`@RestControllerAdvice`) to both services, mapping `ResourceNotFoundException` → **HTTP 200** with a structured `{ "status": "NOT_APPLICABLE", "message": "..." }` JSON body
+- `GET /api/payments/order/{orderId}` now returns HTTP 200 with `NOT_APPLICABLE` status when no payment record exists
+- `GET /api/shipping/order/{orderId}` now returns HTTP 200 with `NOT_APPLICABLE` status when no shipment record exists
+- Descriptive messages clearly explain the out-of-stock cause to API consumers
+
+**Frontend changes (`mvp-frontend`):**
+- Payment and Shipping service cards now detect `NOT_APPLICABLE` status and render a `NOT APPLICABLE` badge with a `Message` row instead of a red HTTP error card
+- Saga lane Inventory node now shows a **red/error** state with "Inventory reservation failed" when the order is `CANCELLED`
+- Saga lane Payment and Shipping nodes now show a **neutral/grey** "Skipped — order not completed" state for the out-of-stock scenario
+- Added `.saga-neutral` CSS class for the skipped node visual style
+- No red HTTP error cards appear anywhere in the saga tracking section for the out-of-stock scenario
+
+### 📚 Documentation Updates
+
+- Added **Out-of-Stock Failure** sequence diagram to the Saga Compensation Flow section
+- Updated Compensation Transaction Rules to document `NOT_APPLICABLE` behaviour
+- Updated Payment Service and Shipping Service API docs with both happy-path and `NOT_APPLICABLE` response examples
+- Updated MVP Frontend Console section to describe graceful out-of-stock display
+- Updated End-to-End Testing section with out-of-stock test steps
+
+### 📦 New Files
+
+- `payment-service/.../exception/ResourceNotFoundException.java`
+- `payment-service/.../exception/GlobalExceptionHandler.java`
+- `payment-service/.../dto/NotApplicableResponse.java`
+- `shipping-service/.../exception/ResourceNotFoundException.java`
+- `shipping-service/.../exception/GlobalExceptionHandler.java`
+- `shipping-service/.../dto/NotApplicableResponse.java`
+
+### 🔄 Breaking Changes
+
+None. All endpoints remain backward compatible — existing clients that received HTTP 500 will now receive HTTP 200 with a structured body.
+
+### 📋 Migration Guide
+
+No migration needed. Pull the latest changes and rebuild/restart the affected services:
+
+```bash
+git pull
+podman-compose -f podman-compose.yml up -d --build payment-service shipping-service mvp-frontend
+```
+
+---
+
 ## Version 1.3.0 (2026-02-27)
 
 ### 🎉 Major Features

@@ -3,6 +3,7 @@ package com.hacisimsek.payment.service.impl;
 import com.hacisimsek.common.event.inventory.InventoryReservedEvent;
 import com.hacisimsek.common.event.payment.PaymentFailedEvent;
 import com.hacisimsek.common.event.payment.PaymentProcessedEvent;
+import com.hacisimsek.payment.exception.ResourceNotFoundException;
 import com.hacisimsek.payment.model.Payment;
 import com.hacisimsek.payment.repository.PaymentRepository;
 import com.hacisimsek.payment.service.PaymentService;
@@ -87,7 +88,8 @@ public class PaymentServiceImpl implements PaymentService {
     @Override
     public Payment getPaymentByOrderId(UUID orderId) {
         return paymentRepository.findByOrderId(orderId)
-                .orElseThrow(() -> new RuntimeException("Payment not found for order: " + orderId));
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Order was not completed — no payment was processed. This may be due to insufficient inventory stock."));
     }
 
     private boolean simulatePaymentGateway() {

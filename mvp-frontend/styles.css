@@ -397,6 +397,13 @@ input:focus-visible {
   color: var(--muted);
 }
 
+.saga-neutral {
+  background: rgba(16, 42, 49, 0.09);
+  border-color: rgba(16, 42, 49, 0.22);
+  color: var(--muted);
+  opacity: 0.75;
+}
+
 .saga-ok {
   background: rgba(29, 143, 99, 0.14);
   border-color: rgba(29, 143, 99, 0.42);
